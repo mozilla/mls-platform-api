@@ -61,8 +61,25 @@ impl ConnectionStrategy for StateConnection {
     fn make_connection(&self) -> Result<Connection, SqLiteDataStorageError> {
         match self {
             Self::Plain(s) => s.make_connection(),
-            Self::Ciphered(s) => s.make_connection(),
+            Self::Ciphered(s) => {
+                let conn = s.make_connection()?;
+                ensure_sqlcipher(&conn)?;
+                Ok(conn)
+            }
         }
+    }
+}
+
+/// A plain SQLite ignores `PRAGMA key`, so a keyed database would silently be
+/// written in plaintext. This happens when another SQLite (e.g. the one linked
+/// by NSS) wins symbol resolution over the bundled SQLCipher.
+fn ensure_sqlcipher(conn: &Connection) -> Result<(), SqLiteDataStorageError> {
+    match conn.pragma_query_value(None, "cipher_version", |row| row.get::<_, String>(0)) {
+        Ok(_) => Ok(()),
+        Err(rusqlite::Error::QueryReturnedNoRows) => Err(SqLiteDataStorageError::SqlEngineError(
+            "SQLCipher is not active; refusing to open a keyed database in plaintext".into(),
+        )),
+        Err(e) => Err(SqLiteDataStorageError::SqlEngineError(e.into())),
     }
 }
 

@@ -142,5 +142,5 @@ fn state(
     name: &str,
 ) -> Result<mls_platform_api::PlatformState, mls_platform_api::PlatformError> {
     let path = dir.path().join(format!("{name}.db"));
-    mls_platform_api::state_access(path.to_str().unwrap(), Some(&[0u8; 32]))
+    mls_platform_api::state_access(path.to_str().unwrap(), None)
 }

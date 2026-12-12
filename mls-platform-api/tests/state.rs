@@ -3,7 +3,7 @@
 
 use mls_platform_api::{GroupConfig, PlatformError};
 
-const KEY: [u8; 32] = [7u8; 32];
+const SQLITE_HEADER: &[u8] = b"SQLite format 3\0";
 
 fn db(dir: &tempfile::TempDir, name: &str) -> String {
     dir.path().join(name).to_str().unwrap().to_string()
@@ -13,7 +13,7 @@ fn db(dir: &tempfile::TempDir, name: &str) -> String {
 fn missing_state_is_not_created() -> Result<(), PlatformError> {
     let dir = tempfile::tempdir()?;
     let path = db(&dir, "missing.db");
-    let state = mls_platform_api::state_access(&path, Some(&KEY))?;
+    let state = mls_platform_api::state_access(&path, None)?;
 
     let res = mls_platform_api::mls_group_details(&state, b"gid", b"unknown");
     assert!(matches!(res, Err(PlatformError::UnavailableSecret)));
@@ -29,17 +29,12 @@ fn missing_state_is_not_created() -> Result<(), PlatformError> {
 fn one_identity_per_state() -> Result<(), PlatformError> {
     let dir = tempfile::tempdir()?;
     let cs = GroupConfig::default().ciphersuite;
-    let path = db(&dir, "alice.db");
-    let state = mls_platform_api::state_access(&path, Some(&KEY))?;
+    let state = mls_platform_api::state_access(&db(&dir, "alice.db"), None)?;
 
     mls_platform_api::mls_generate_identity(&state, cs)?;
 
     let res = mls_platform_api::mls_generate_identity(&state, cs);
     assert!(matches!(res, Err(PlatformError::IdentityAlreadyExists)));
-
-    // With a key the file is encrypted by SQLCipher.
-    let header = std::fs::read(&path)?;
-    assert!(!header.starts_with(b"SQLite format 3\0"));
     Ok(())
 }
 
@@ -47,8 +42,8 @@ fn one_identity_per_state() -> Result<(), PlatformError> {
 fn identity_is_bound_to_its_state() -> Result<(), PlatformError> {
     let dir = tempfile::tempdir()?;
     let cs = GroupConfig::default().ciphersuite;
-    let alice = mls_platform_api::state_access(&db(&dir, "alice.db"), Some(&KEY))?;
-    let bob = mls_platform_api::state_access(&db(&dir, "bob.db"), Some(&KEY))?;
+    let alice = mls_platform_api::state_access(&db(&dir, "alice.db"), None)?;
+    let bob = mls_platform_api::state_access(&db(&dir, "bob.db"), None)?;
 
     let alice_id = mls_platform_api::mls_generate_identity(&alice, cs)?;
     let bob_id = mls_platform_api::mls_generate_identity(&bob, cs)?;
@@ -80,12 +75,12 @@ fn state_without_sqlcipher_key() -> Result<(), PlatformError> {
     let dir = tempfile::tempdir()?;
     let cs = GroupConfig::default().ciphersuite;
     let path = db(&dir, "plain.db");
-    let state = mls_platform_api::state_access(&path, None)?;
+    let mut state = mls_platform_api::state_access(&path, None)?;
 
     let id = mls_platform_api::mls_generate_identity(&state, cs)?;
     let cred = mls_platform_api::mls_generate_credential_basic(b"plain")?;
     let gide = mls_platform_api::mls_group_create(
-        &mut state.clone(),
+        &mut state,
         &id,
         &cred,
         None,
@@ -93,12 +88,31 @@ fn state_without_sqlcipher_key() -> Result<(), PlatformError> {
         &Default::default(),
     )?;
 
-    let members = mls_platform_api::mls_group_details(&state, &gide.group_id, &id)?;
-    assert_eq!(members.group_epoch, 0);
+    let details = mls_platform_api::mls_group_details(&state, &gide.group_id, &id)?;
+    assert_eq!(details.group_epoch, 0);
 
-    // Without SQLCipher the file is a regular SQLite database.
-    let header = std::fs::read(&path)?;
-    assert!(header.starts_with(b"SQLite format 3\0"));
+    assert!(std::fs::read(&path)?.starts_with(SQLITE_HEADER));
+    Ok(())
+}
+
+// A keyed state must either be encrypted by SQLCipher or refused: never
+// silently written in plaintext. Which one happens depends on whether the
+// bundled SQLCipher or another linked SQLite (e.g. NSS's) wins at link time.
+#[test]
+fn keyed_state_is_encrypted_or_refused() -> Result<(), PlatformError> {
+    let dir = tempfile::tempdir()?;
+    let cs = GroupConfig::default().ciphersuite;
+    let path = db(&dir, "keyed.db");
+    let state = mls_platform_api::state_access(&path, Some(&[7u8; 32]))?;
+
+    match mls_platform_api::mls_generate_identity(&state, cs) {
+        Ok(_) => assert!(!std::fs::read(&path)?.starts_with(SQLITE_HEADER)),
+        Err(PlatformError::StorageError(_)) => {
+            let data = std::fs::read(&path).unwrap_or_default();
+            assert!(data.is_empty(), "nothing may be written without SQLCipher");
+        }
+        Err(e) => return Err(e),
+    }
     Ok(())
 }
 
