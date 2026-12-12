@@ -14,7 +14,7 @@ mls-rs-provider-sqlite = { version = "0.23", features = ["sqlcipher-bundled"] }
 rusqlite = { version = "0.37", default-features = false }
 hex = { version = "0.4", features = ["serde"] }
 serde = { version = "1.0", features = ["alloc", "derive", "rc"] }
-bincode = { version = "2", features = ["serde"] }
+bincode = { version = "2", default-features = false, features = ["std", "serde"] }
 thiserror = "2"
 serde_json = "1.0"
 
