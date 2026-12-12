@@ -31,7 +31,7 @@ fn test_group_external_join() -> Result<(), PlatformError> {
     let group_config = mls_platform_api::GroupConfig::default();
 
     // Storage states
-    let mut state_global = mls_platform_api::state_access("global.db", &[0u8; 32])?;
+    let dir = tempfile::tempdir()?;
 
     // Credentials
     let alice_cred = mls_platform_api::mls_generate_credential_basic("alice".as_bytes())?;
@@ -43,13 +43,14 @@ fn test_group_external_join() -> Result<(), PlatformError> {
     println!("Diana credential: {}", hex::encode(&diana_cred));
 
     // Create signature keypairs and store them in the state
-    let alice_id =
-        mls_platform_api::mls_generate_identity(&state_global, group_config.ciphersuite)?;
+    let mut alice_state = state(&dir, "alice")?;
+    let alice_id = mls_platform_api::mls_generate_identity(&alice_state, group_config.ciphersuite)?;
 
-    let bob_id = mls_platform_api::mls_generate_identity(&state_global, group_config.ciphersuite)?;
+    let mut bob_state = state(&dir, "bob")?;
+    let bob_id = mls_platform_api::mls_generate_identity(&bob_state, group_config.ciphersuite)?;
 
-    let diana_id =
-        mls_platform_api::mls_generate_identity(&state_global, group_config.ciphersuite)?;
+    let diana_state = state(&dir, "diana")?;
+    let diana_id = mls_platform_api::mls_generate_identity(&diana_state, group_config.ciphersuite)?;
 
     println!("\nAlice identifier: {}", hex::encode(&alice_id));
     println!("Bob identifier: {}", hex::encode(&bob_id));
@@ -57,7 +58,7 @@ fn test_group_external_join() -> Result<(), PlatformError> {
 
     // Create Key Package for Bob
     let bob_kp = mls_platform_api::mls_generate_key_package(
-        &state_global,
+        &bob_state,
         &bob_id,
         &bob_cred,
         &Default::default(),
@@ -65,7 +66,7 @@ fn test_group_external_join() -> Result<(), PlatformError> {
 
     // Create a group with Alice
     let gide = mls_platform_api::mls_group_create(
-        &mut state_global,
+        &mut alice_state,
         &alice_id,
         &alice_cred,
         None,
@@ -76,19 +77,15 @@ fn test_group_external_join() -> Result<(), PlatformError> {
     println!("\nGroup created by Alice: {}", hex::encode(&gide.group_id));
 
     // List the members of the group
-    let members = mls_platform_api::mls_group_details(&state_global, &gide.group_id, &alice_id)?;
+    let members = mls_platform_api::mls_group_details(&alice_state, &gide.group_id, &alice_id)?;
     println!("Members (alice, before adding bob): {members:?}");
 
     //
     // Alice adds Bob to a group
     //
     println!("\nAlice adds Bob to the Group");
-    let commit_output = mls_platform_api::mls_group_add(
-        &mut state_global,
-        &gide.group_id,
-        &alice_id,
-        vec![bob_kp],
-    )?;
+    let commit_output =
+        mls_platform_api::mls_group_add(&mut alice_state, &gide.group_id, &alice_id, vec![bob_kp])?;
 
     let welcome = commit_output
         .welcome
@@ -99,21 +96,21 @@ fn test_group_external_join() -> Result<(), PlatformError> {
     // Alice process her own commit
     // println!("\nAlice process her commit to add Bob to the Group");
     mls_platform_api::mls_receive(
-        &state_global,
+        &alice_state,
         &alice_id,
         &MessageOrAck::MlsMessage(commit_output.commit.clone()),
     )?;
 
     // List the members of the group
-    let members = mls_platform_api::mls_group_details(&state_global, &gide.group_id, &alice_id)?;
+    let members = mls_platform_api::mls_group_details(&alice_state, &gide.group_id, &alice_id)?;
     println!("Members (alice, after adding bob): {members:?}");
 
     // Bob joins
     println!("\nBob joins the group created by Alice");
-    mls_platform_api::mls_group_join(&state_global, &bob_id, &welcome, None)?;
+    mls_platform_api::mls_group_join(&bob_state, &bob_id, &welcome, None)?;
 
     // List the members of the group
-    let members = mls_platform_api::mls_group_details(&state_global, &gide.group_id, &bob_id)?;
+    let members = mls_platform_api::mls_group_details(&bob_state, &gide.group_id, &bob_id)?;
     println!("Members (bob, after joining the group): {members:?}");
 
     //
@@ -126,7 +123,7 @@ fn test_group_external_join() -> Result<(), PlatformError> {
 
     println!("\nBob produce a group info so that someone can do an External join");
     let commit_4_output = mls_platform_api::mls_group_update(
-        &mut state_global,
+        &mut bob_state,
         &gide.group_id,
         &bob_id,
         None,
@@ -137,25 +134,25 @@ fn test_group_external_join() -> Result<(), PlatformError> {
 
     // Alice receives Bob's commit
     mls_platform_api::mls_receive(
-        &state_global,
+        &alice_state,
         &alice_id,
         &MessageOrAck::MlsMessage(commit_4_output.commit.clone()),
     )?;
 
     let members_alice =
-        mls_platform_api::mls_group_details(&state_global, &gide.group_id, &alice_id)?;
+        mls_platform_api::mls_group_details(&alice_state, &gide.group_id, &alice_id)?;
     println!(
         "Members (alice, after receiving the commit allowing external join): {members_alice:?}"
     );
 
     // Bob receives own commit
     mls_platform_api::mls_receive(
-        &state_global,
+        &bob_state,
         &bob_id,
         &MessageOrAck::MlsMessage(commit_4_output.commit.clone()),
     )?;
 
-    let members_bob = mls_platform_api::mls_group_details(&state_global, &gide.group_id, &bob_id)?;
+    let members_bob = mls_platform_api::mls_group_details(&bob_state, &gide.group_id, &bob_id)?;
     println!("Members (bob, after commit allowing external join): {members_bob:?}");
 
     //
@@ -163,7 +160,7 @@ fn test_group_external_join() -> Result<(), PlatformError> {
     //
     println!("\nDiana uses the group info created by Bob to do an External join");
     let external_commit_output = mls_platform_api::mls_group_external_commit(
-        &state_global,
+        &diana_state,
         &diana_id,
         &diana_cred,
         &commit_4_output
@@ -176,30 +173,30 @@ fn test_group_external_join() -> Result<(), PlatformError> {
     println!("Externally joined group {:?}", &external_commit_output.gid);
 
     let members_diana =
-        mls_platform_api::mls_group_details(&state_global, &gide.group_id, &diana_id)?;
+        mls_platform_api::mls_group_details(&diana_state, &gide.group_id, &diana_id)?;
     println!("Members (diane, after joining): {members_diana:?}");
 
     // Alice receives Diana's commit
     println!("\nAlice receives the External Join from Diana");
     mls_platform_api::mls_receive(
-        &state_global,
+        &alice_state,
         &alice_id,
         &MessageOrAck::MlsMessage(external_commit_output.external_commit.clone()),
     )?;
 
     let members_alice =
-        mls_platform_api::mls_group_details(&state_global, &gide.group_id, &alice_id)?;
+        mls_platform_api::mls_group_details(&alice_state, &gide.group_id, &alice_id)?;
     println!("Members (alice, after receiving the commit from Diana): {members_alice:?}");
 
     // Bob receives Diana's commit
     println!("\nBob receives the External Join from Diana");
     mls_platform_api::mls_receive(
-        &state_global,
+        &bob_state,
         &bob_id,
         &MessageOrAck::MlsMessage(external_commit_output.external_commit.clone()),
     )?;
 
-    let members_bob = mls_platform_api::mls_group_details(&state_global, &gide.group_id, &bob_id)?;
+    let members_bob = mls_platform_api::mls_group_details(&bob_state, &gide.group_id, &bob_id)?;
     println!("Members (bob, after receiving the commit from Diana): {members_bob:?}");
 
     // Check if Diana is in the members list
@@ -219,4 +216,12 @@ fn test_group_external_join() -> Result<(), PlatformError> {
     assert!(members_diana == members_bob);
 
     Ok(())
+}
+
+fn state(
+    dir: &tempfile::TempDir,
+    name: &str,
+) -> Result<mls_platform_api::PlatformState, mls_platform_api::PlatformError> {
+    let path = dir.path().join(format!("{name}.db"));
+    mls_platform_api::state_access(path.to_str().unwrap(), Some(&[0u8; 32]))
 }

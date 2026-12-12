@@ -73,6 +73,8 @@ pub enum PlatformError {
     StorageError(AnyError),
     #[error("UnavailableSecret")]
     UnavailableSecret,
+    #[error("IdentityAlreadyExists")]
+    IdentityAlreadyExists,
     #[error("MutexError")]
     MutexError,
     #[error("JsonConversionError")]
@@ -94,14 +96,18 @@ pub struct GroupIdEpoch {
 }
 
 ///
-/// Generate or Retrieve a PlatformState.
+/// Get a handle to the state of a single client stored at `name`.
 ///
-pub fn state_access(name: &str, key: &[u8; 32]) -> Result<PlatformState, PlatformError> {
-    PlatformState::new(name, key)
+/// Each client (identity) has its own database. The database is created by
+/// `mls_generate_identity`; every other operation fails with `UnavailableSecret`
+/// if it doesn't exist. With `key: None` the database is opened without SQLCipher.
+///
+pub fn state_access(name: &str, key: Option<&[u8; 32]>) -> Result<PlatformState, PlatformError> {
+    Ok(PlatformState::new(name, key))
 }
 
 ///
-/// Delete a PlatformState.
+/// Delete a PlatformState, including its SQLite side files.
 ///
 pub fn state_delete(name: &str) -> Result<(), PlatformError> {
     PlatformState::delete(name)
