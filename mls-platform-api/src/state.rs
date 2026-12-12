@@ -169,7 +169,7 @@ impl PlatformState {
     }
 
     fn store_sigdata(&self, identifier: &[u8], data: &SignatureData) -> Result<(), PlatformError> {
-        let data = bincode::serialize(&data)?;
+        let data = bincode::serde::encode_to_vec(data, bincode::config::legacy())?;
         let engine = self.get_sqlite_engine()?;
 
         let storage = engine
@@ -198,7 +198,11 @@ impl PlatformState {
             .map_err(|e| PlatformError::StorageError(e.into_any_error()))?
             .map_or_else(
                 || Ok(None),
-                |data| bincode::deserialize(&data).map(Some).map_err(Into::into),
+                |data| {
+                    bincode::serde::decode_from_slice(&data, bincode::config::legacy())
+                        .map(|(sd, _)| Some(sd))
+                        .map_err(Into::into)
+                },
             )
     }
 
@@ -417,3 +421,36 @@ impl PlatformState {
 //         Ok(())
 //     }
 // }
+
+#[cfg(test)]
+mod tests {
+    use super::SignatureData;
+
+    // Stored signature data must stay readable across the bincode 1.x -> 2.x move.
+    #[test]
+    fn sigdata_bincode1_wire_compat() {
+        #[rustfmt::skip]
+        let v1: &[u8] = &[
+            4, 0, 0, 0, 0, 0, 0, 0, b'0', b'1', b'0', b'2',
+            0x2a, 0,
+            2, 0, 0, 0, 0, 0, 0, 0, b'0', b'3',
+            0,
+        ];
+        let sd = SignatureData {
+            public_key: vec![1, 2],
+            cs: 42,
+            secret_key: vec![3],
+            credential: None,
+        };
+        let cfg = bincode::config::legacy();
+        assert_eq!(bincode::serde::encode_to_vec(&sd, cfg).unwrap(), v1);
+
+        let (dec, n): (SignatureData, _) = bincode::serde::decode_from_slice(v1, cfg).unwrap();
+        assert_eq!(n, v1.len());
+        assert_eq!(
+            (dec.public_key, dec.cs, dec.secret_key),
+            (vec![1, 2], 42, vec![3])
+        );
+        assert!(dec.credential.is_none());
+    }
+}
