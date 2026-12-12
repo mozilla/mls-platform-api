@@ -11,6 +11,13 @@ updates:
     directory: "/"
     schedule:
       interval: weekly
+    ignore:
+      # Must match the libsqlite3-sys used by mozilla-central (only one may be
+      # linked); bump together with the tree-wide update (bug 2091432).
+      - dependency-name: "rusqlite"
+        update-types: ["version-update:semver-minor", "version-update:semver-major"]
+      - dependency-name: "mls-rs-provider-sqlite"
+        update-types: ["version-update:semver-minor", "version-update:semver-major"]
     groups:
       # mls-rs crates release in lockstep and must be bumped together.
       mls-rs:
