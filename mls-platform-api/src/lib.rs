@@ -80,7 +80,9 @@ pub enum PlatformError {
     #[error(transparent)]
     CodecError(#[from] mls_rs::mls_rs_codec::Error),
     #[error(transparent)]
-    BincodeError(#[from] bincode::Error),
+    BincodeEncodeError(#[from] bincode::error::EncodeError),
+    #[error(transparent)]
+    BincodeDecodeError(#[from] bincode::error::DecodeError),
     #[error(transparent)]
     IOError(#[from] std::io::Error),
 }
