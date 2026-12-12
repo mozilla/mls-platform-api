@@ -18,6 +18,14 @@ updates:
         update-types: ["version-update:semver-minor", "version-update:semver-major"]
       - dependency-name: "mls-rs-provider-sqlite"
         update-types: ["version-update:semver-minor", "version-update:semver-major"]
+      # mls-rs 0.57+ requires getrandom 0.4 and rand_core 0.10, which
+      # mozilla-central does not vendor yet.
+      - dependency-name: "mls-rs*"
+        update-types: ["version-update:semver-minor", "version-update:semver-major"]
+      - dependency-name: "getrandom"
+        update-types: ["version-update:semver-minor", "version-update:semver-major"]
+      # Follows the nss-rs revision locked by mozilla-central.
+      - dependency-name: "nss-rs"
     groups:
       # mls-rs crates release in lockstep and must be bumped together.
       mls-rs:

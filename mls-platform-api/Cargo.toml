@@ -8,7 +8,7 @@ license = "Apache-2.0 OR MIT"
 gecko = ["mls-rs-crypto-nss/gecko"]
 
 [dependencies]
-mls-rs = { version = "0.58", default-features = false, features = ["std", "serde", "rfc_compliant"] }
+mls-rs = { version = "0.56", default-features = false, features = ["std", "serde", "rfc_compliant"] }
 mls-rs-crypto-nss = { path = "../mls-rs-crypto-nss" }
 mls-rs-provider-sqlite = { version = "0.23", features = ["sqlcipher-bundled"] }
 rusqlite = { version = "0.37", default-features = false }
