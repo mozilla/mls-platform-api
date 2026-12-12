@@ -6,3 +6,17 @@ updates:
     directory: "/"
     schedule:
       interval: weekly
+
+  - package-ecosystem: "cargo"
+    directory: "/"
+    schedule:
+      interval: weekly
+    groups:
+      # mls-rs crates release in lockstep and must be bumped together.
+      mls-rs:
+        patterns:
+          - "mls-rs*"
+      minor-and-patch:
+        update-types:
+          - "minor"
+          - "patch"
