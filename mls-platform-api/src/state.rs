@@ -25,10 +25,15 @@ use mls_rs_provider_sqlite::{
         CipheredConnectionStrategy, ConnectionStrategy, FileConnectionStrategy, SqlCipherConfig,
         SqlCipherKey,
     },
-    SqLiteDataStorageEngine,
+    storage::Item,
+    SqLiteDataStorageEngine, SqLiteDataStorageError,
 };
+use rusqlite::Connection;
 
 use crate::{Identity, PlatformError};
+
+const IDENTIFIER_KEY: &str = "identifier";
+const SIGNATURE_DATA_KEY: &str = "signature_data";
 
 #[derive(serde::Serialize, serde::Deserialize, Clone)]
 pub struct GroupData {
@@ -36,10 +41,33 @@ pub struct GroupData {
     epoch_data: HashMap<u64, Vec<u8>>,
 }
 
+/// State of a single MLS client, stored in its own SQLite database.
+///
+/// The database is created by `mls_generate_identity`; every other operation
+/// requires it to exist. When `db_key` is `None` the database is opened without
+/// SQLCipher, e.g. when at-rest encryption is provided by the embedder.
 #[derive(serde::Serialize, serde::Deserialize, Clone)]
 pub struct PlatformState {
     pub db_path: String,
-    pub db_key: [u8; 32],
+    pub db_key: Option<[u8; 32]>,
+}
+
+enum StateConnection {
+    Plain(FileConnectionStrategy),
+    Ciphered(CipheredConnectionStrategy<FileConnectionStrategy>),
+}
+
+impl ConnectionStrategy for StateConnection {
+    fn make_connection(&self) -> Result<Connection, SqLiteDataStorageError> {
+        match self {
+            Self::Plain(s) => s.make_connection(),
+            Self::Ciphered(s) => s.make_connection(),
+        }
+    }
+}
+
+fn storage_error(e: SqLiteDataStorageError) -> PlatformError {
+    PlatformError::StorageError(e.into_any_error())
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Clone, Default)]
@@ -61,19 +89,12 @@ pub struct SignatureData {
 }
 
 impl PlatformState {
-    pub fn new(db_path: &str, db_key: &[u8; 32]) -> Result<Self, PlatformError> {
-        let state = Self {
+    /// Returns a handle to the state at `db_path`. Does not touch the file system.
+    pub fn new(db_path: &str, db_key: Option<&[u8; 32]>) -> Self {
+        Self {
             db_path: db_path.to_string(),
-            db_key: *db_key,
-        };
-
-        // This will create an empty database if it doesn't exist.
-        state
-            .get_sqlite_engine()?
-            .application_data_storage()
-            .map_err(|e| PlatformError::StorageError(e.into_any_error()))?;
-
-        Ok(state)
+            db_key: db_key.copied(),
+        }
     }
 
     pub fn get_signing_identities(&self) -> Result<Vec<Identity>, PlatformError> {
@@ -89,9 +110,7 @@ impl PlatformState {
     ) -> Result<Client<impl MlsConfig>, PlatformError> {
         let crypto_provider = mls_rs_crypto_nss::NssCryptoProvider::default();
 
-        let engine = self
-            .get_sqlite_engine()?
-            .with_context(myself_identifier.to_vec());
+        let engine = self.existing_engine()?;
 
         let mut myself_sig_data = self
             .get_sig_data(myself_identifier)?
@@ -99,7 +118,7 @@ impl PlatformState {
 
         let myself_credential = if let Some(cred) = myself_credential {
             myself_sig_data.credential = Some(cred.clone());
-            self.store_sigdata(myself_identifier, &myself_sig_data)?;
+            self.store_sigdata(&myself_sig_data)?;
 
             cred
         } else if let Some(cred) = myself_sig_data.credential {
@@ -112,9 +131,9 @@ impl PlatformState {
             SigningIdentity::new(myself_credential, myself_sig_data.public_key.into());
 
         let mut builder = mls_rs::client_builder::ClientBuilder::new()
-            .key_package_repo(engine.key_package_storage().map_err(|e| PlatformError::StorageError(e.into_any_error()))?)
-            .psk_store(engine.pre_shared_key_storage().map_err(|e| PlatformError::StorageError(e.into_any_error()))?)
-            .group_state_storage(engine.group_state_storage().map_err(|e| PlatformError::StorageError(e.into_any_error()))?)
+            .key_package_repo(engine.key_package_storage().map_err(storage_error)?)
+            .psk_store(engine.pre_shared_key_storage().map_err(storage_error)?)
+            .group_state_storage(engine.group_state_storage().map_err(storage_error)?)
             .crypto_provider(crypto_provider)
             .identity_provider(mls_rs::identity::basic::BasicIdentityProvider)
             .signing_identity(
@@ -162,81 +181,114 @@ impl PlatformState {
             secret_key: myself_sigkey.to_vec(),
             credential: None,
         };
+        let signature_data =
+            bincode::serde::encode_to_vec(&signature_data, bincode::config::legacy())?;
 
-        self.store_sigdata(identifier, &signature_data)?;
-
-        Ok(())
-    }
-
-    fn store_sigdata(&self, identifier: &[u8], data: &SignatureData) -> Result<(), PlatformError> {
-        let data = bincode::serde::encode_to_vec(data, bincode::config::legacy())?;
-        let engine = self.get_sqlite_engine()?;
-
-        let storage = engine
+        // This is the only operation allowed to create the database.
+        let storage = self
+            .engine()?
             .application_data_storage()
-            .map_err(|e| PlatformError::StorageError(e.into_any_error()))?;
+            .map_err(storage_error)?;
+
+        if storage
+            .get(IDENTIFIER_KEY)
+            .map_err(storage_error)?
+            .is_some()
+        {
+            return Err(PlatformError::IdentityAlreadyExists);
+        }
 
         storage
-            .insert(&hex::encode(identifier), &data)
-            .map_err(|e| PlatformError::StorageError(e.into_any_error()))?;
+            .transact_insert(&[
+                Item::new(IDENTIFIER_KEY.to_string(), identifier.to_vec()),
+                Item::new(SIGNATURE_DATA_KEY.to_string(), signature_data),
+            ])
+            .map_err(storage_error)?;
+
         Ok(())
     }
 
+    fn store_sigdata(&self, data: &SignatureData) -> Result<(), PlatformError> {
+        let data = bincode::serde::encode_to_vec(data, bincode::config::legacy())?;
+
+        self.existing_engine()?
+            .application_data_storage()
+            .map_err(storage_error)?
+            .insert(SIGNATURE_DATA_KEY, &data)
+            .map_err(storage_error)?;
+
+        Ok(())
+    }
+
+    /// Returns the signature data if this state holds `myself_identifier`.
     pub fn get_sig_data(
         &self,
         myself_identifier: &[u8],
     ) -> Result<Option<SignatureData>, PlatformError> {
-        // TODO: Not clear if the option is needed here, the underlying function needs it.
-        let key = myself_identifier.to_vec();
-        let engine = self.get_sqlite_engine()?;
-        let storage = engine
+        let storage = self
+            .existing_engine()?
             .application_data_storage()
-            .map_err(|e| PlatformError::StorageError(e.into_any_error()))?;
+            .map_err(storage_error)?;
+
+        let stored_identifier = storage.get(IDENTIFIER_KEY).map_err(storage_error)?;
+        if stored_identifier.as_deref() != Some(myself_identifier) {
+            return Ok(None);
+        }
 
         storage
-            .get(&hex::encode(key))
-            .map_err(|e| PlatformError::StorageError(e.into_any_error()))?
-            .map_or_else(
-                || Ok(None),
-                |data| {
-                    bincode::serde::decode_from_slice(&data, bincode::config::legacy())
-                        .map(|(sd, _)| Some(sd))
-                        .map_err(Into::into)
-                },
-            )
+            .get(SIGNATURE_DATA_KEY)
+            .map_err(storage_error)?
+            .map(|data| {
+                bincode::serde::decode_from_slice(&data, bincode::config::legacy())
+                    .map(|(sd, _)| sd)
+                    .map_err(Into::into)
+            })
+            .transpose()
     }
 
-    pub fn get_sqlite_engine(
+    fn engine(&self) -> Result<SqLiteDataStorageEngine<impl ConnectionStrategy>, PlatformError> {
+        let file_conn = FileConnectionStrategy::new(Path::new(&self.db_path));
+
+        let conn = match self.db_key {
+            Some(key) => StateConnection::Ciphered(CipheredConnectionStrategy::new(
+                file_conn,
+                SqlCipherConfig::new(SqlCipherKey::RawKey(key)),
+            )),
+            None => StateConnection::Plain(file_conn),
+        };
+
+        SqLiteDataStorageEngine::new(conn).map_err(storage_error)
+    }
+
+    /// Like `engine`, but fails instead of creating a missing database.
+    fn existing_engine(
         &self,
     ) -> Result<SqLiteDataStorageEngine<impl ConnectionStrategy>, PlatformError> {
-        let path = Path::new(&self.db_path);
-        let file_conn = FileConnectionStrategy::new(path);
+        if !Path::new(&self.db_path).exists() {
+            return Err(PlatformError::UnavailableSecret);
+        }
 
-        let cipher_config = SqlCipherConfig::new(SqlCipherKey::RawKey(self.db_key));
-        let cipher_conn = CipheredConnectionStrategy::new(file_conn, cipher_config);
-
-        SqLiteDataStorageEngine::new(cipher_conn)
-            .map_err(|e| PlatformError::StorageError(e.into_any_error()))
+        self.engine()
     }
 
     pub fn delete_group(&self, gid: &[u8], identifier: &[u8]) -> Result<(), PlatformError> {
-        let storage = self
-            .get_sqlite_engine()?
-            .with_context(identifier.to_vec())
-            .group_state_storage()
-            .map_err(|_| PlatformError::InternalError)?;
+        self.get_sig_data(identifier)?
+            .ok_or(PlatformError::UnavailableSecret)?;
 
-        // Delete the group
-        storage
+        self.existing_engine()?
+            .group_state_storage()
+            .map_err(|_| PlatformError::InternalError)?
             .delete_group(gid)
             .map_err(|_| PlatformError::InternalError)
     }
 
+    /// Deletes the database and its SQLite side files.
     pub fn delete(db_path: &str) -> Result<(), PlatformError> {
-        let path = Path::new(db_path);
-
-        if path.exists() {
-            std::fs::remove_file(path)?;
+        for suffix in ["", "-wal", "-shm", "-journal"] {
+            match std::fs::remove_file(format!("{db_path}{suffix}")) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
+                _ => {}
+            }
         }
 
         Ok(())
