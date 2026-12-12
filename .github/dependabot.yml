@@ -1,0 +1,8 @@
+version: 2
+updates:
+  # Keeps the pinned SSDLC reusable workflows (and other actions) up to date,
+  # as required by the SSDLC SBOM Standard.
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: weekly
