@@ -156,8 +156,7 @@ pub struct GroupConfig {
 impl Default for GroupConfig {
     fn default() -> Self {
         GroupConfig {
-            // Set default ciphersuite.
-            ciphersuite: CipherSuite::CURVE25519_AES128,
+            ciphersuite: mls_rs_crypto_nss::MLKEM1024P384_MLDSA87P384,
             // Set default protocol version.
             version: ProtocolVersion::MLS_10,
             // Set default options.
