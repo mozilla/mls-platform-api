@@ -17,7 +17,7 @@ fn test_group_create() -> Result<(), PlatformError> {
     let group_config = mls_platform_api::GroupConfig::default();
 
     // Storage states
-    let mut state_global = mls_platform_api::state_access("global.db", &[0u8; 32])?;
+    let dir = tempfile::tempdir()?;
 
     // Credentials
     let alice_cred = mls_platform_api::mls_generate_credential_basic("alice".as_bytes())?;
@@ -25,14 +25,14 @@ fn test_group_create() -> Result<(), PlatformError> {
     println!("\nAlice credential: {}", hex::encode(&alice_cred));
 
     // Create signature keypairs and store them in the state
-    let alice_id =
-        mls_platform_api::mls_generate_identity(&state_global, group_config.ciphersuite)?;
+    let mut alice_state = state(&dir, "alice")?;
+    let alice_id = mls_platform_api::mls_generate_identity(&alice_state, group_config.ciphersuite)?;
 
     println!("\nAlice identifier: {}", hex::encode(&alice_id));
 
     // Create a group with Alice
     let gide = mls_platform_api::mls_group_create(
-        &mut state_global,
+        &mut alice_state,
         &alice_id,
         &alice_cred,
         None,
@@ -43,8 +43,16 @@ fn test_group_create() -> Result<(), PlatformError> {
     println!("\nGroup created by Alice: {}", hex::encode(&gide.group_id));
 
     // List the members of the group
-    let members = mls_platform_api::mls_group_details(&state_global, &gide.group_id, &alice_id)?;
+    let members = mls_platform_api::mls_group_details(&alice_state, &gide.group_id, &alice_id)?;
     println!("Members (alice, empty group): {members:?}");
 
     Ok(())
+}
+
+fn state(
+    dir: &tempfile::TempDir,
+    name: &str,
+) -> Result<mls_platform_api::PlatformState, mls_platform_api::PlatformError> {
+    let path = dir.path().join(format!("{name}.db"));
+    mls_platform_api::state_access(path.to_str().unwrap(), None)
 }

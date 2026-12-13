@@ -1,3 +1,3 @@
 [workspace]
-members = ["mls-platform-api", "mls-rs-crypto-nss", "mls-rs-provider-sqlite"]
+members = ["mls-platform-api", "mls-rs-crypto-nss"]
 resolver = "2"

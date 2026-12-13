@@ -31,7 +31,7 @@ fn test_group_close() -> Result<(), PlatformError> {
     let group_config = mls_platform_api::GroupConfig::default();
 
     // Storage states
-    let mut state_global = mls_platform_api::state_access("global.db", &[0u8; 32])?;
+    let dir = tempfile::tempdir()?;
 
     // Credentials
     let alice_cred = mls_platform_api::mls_generate_credential_basic("alice".as_bytes())?;
@@ -43,13 +43,15 @@ fn test_group_close() -> Result<(), PlatformError> {
     println!("Charlie credential: {}", hex::encode(&charlie_cred));
 
     // Create signature keypairs and store them in the state
-    let alice_id =
-        mls_platform_api::mls_generate_identity(&state_global, group_config.ciphersuite)?;
+    let mut alice_state = state(&dir, "alice")?;
+    let alice_id = mls_platform_api::mls_generate_identity(&alice_state, group_config.ciphersuite)?;
 
-    let bob_id = mls_platform_api::mls_generate_identity(&state_global, group_config.ciphersuite)?;
+    let mut bob_state = state(&dir, "bob")?;
+    let bob_id = mls_platform_api::mls_generate_identity(&bob_state, group_config.ciphersuite)?;
 
+    let charlie_state = state(&dir, "charlie")?;
     let charlie_id =
-        mls_platform_api::mls_generate_identity(&state_global, group_config.ciphersuite)?;
+        mls_platform_api::mls_generate_identity(&charlie_state, group_config.ciphersuite)?;
 
     println!("\nAlice identifier: {}", hex::encode(&alice_id));
     println!("Bob identifier: {}", hex::encode(&bob_id));
@@ -57,7 +59,7 @@ fn test_group_close() -> Result<(), PlatformError> {
 
     // Create Key Package for Bob
     let bob_kp = mls_platform_api::mls_generate_key_package(
-        &state_global,
+        &bob_state,
         &bob_id,
         &bob_cred,
         &Default::default(),
@@ -65,7 +67,7 @@ fn test_group_close() -> Result<(), PlatformError> {
 
     // Create Key Package for Charlie
     let charlie_kp = mls_platform_api::mls_generate_key_package(
-        &state_global,
+        &charlie_state,
         &charlie_id,
         &charlie_cred,
         &Default::default(),
@@ -73,7 +75,7 @@ fn test_group_close() -> Result<(), PlatformError> {
 
     // Create a group with Alice
     let gide = mls_platform_api::mls_group_create(
-        &mut state_global,
+        &mut alice_state,
         &alice_id,
         &alice_cred,
         None,
@@ -84,19 +86,15 @@ fn test_group_close() -> Result<(), PlatformError> {
     println!("\nGroup created by Alice: {}", hex::encode(&gide.group_id));
 
     // List the members of the group
-    let members = mls_platform_api::mls_group_details(&state_global, &gide.group_id, &alice_id)?;
+    let members = mls_platform_api::mls_group_details(&alice_state, &gide.group_id, &alice_id)?;
     println!("Members (alice, before adding bob): {members:?}");
 
     //
     // Alice adds Bob to a group
     //
     println!("\nAlice adds Bob to the Group");
-    let commit_output = mls_platform_api::mls_group_add(
-        &mut state_global,
-        &gide.group_id,
-        &alice_id,
-        vec![bob_kp],
-    )?;
+    let commit_output =
+        mls_platform_api::mls_group_add(&mut alice_state, &gide.group_id, &alice_id, vec![bob_kp])?;
 
     let welcome = commit_output
         .welcome
@@ -107,32 +105,32 @@ fn test_group_close() -> Result<(), PlatformError> {
     // Alice process her own commit
     println!("\nAlice process her commit to add Bob to the Group");
     mls_platform_api::mls_receive(
-        &state_global,
+        &alice_state,
         &alice_id,
         &MessageOrAck::MlsMessage(commit_output.commit),
     )?;
 
     // List the members of the group
-    let members = mls_platform_api::mls_group_details(&state_global, &gide.group_id, &alice_id)?;
+    let members = mls_platform_api::mls_group_details(&alice_state, &gide.group_id, &alice_id)?;
     println!("Members (alice, after adding bob): {members:?}");
 
     // Bob joins
     println!("\nBob joins the group created by Alice");
-    mls_platform_api::mls_group_join(&state_global, &bob_id, &welcome, None)?;
+    mls_platform_api::mls_group_join(&bob_state, &bob_id, &welcome, None)?;
 
     // List the members of the group
-    let members = mls_platform_api::mls_group_details(&state_global, &gide.group_id, &bob_id)?;
+    let members = mls_platform_api::mls_group_details(&bob_state, &gide.group_id, &bob_id)?;
     println!("Members (bob, after joining the group): {members:?}");
 
     //
     // Bob sends message to alice
     //
     println!("\nBob sends a message to Alice");
-    let ciphertext = mls_platform_api::mls_send(&state_global, &gide.group_id, &bob_id, b"hello")?;
+    let ciphertext = mls_platform_api::mls_send(&bob_state, &gide.group_id, &bob_id, b"hello")?;
 
     // Alice receives the message
     let message = mls_platform_api::mls_receive(
-        &state_global,
+        &alice_state,
         &alice_id,
         &MessageOrAck::MlsMessage(ciphertext),
     )?;
@@ -150,12 +148,8 @@ fn test_group_close() -> Result<(), PlatformError> {
     // Bob adds Charlie
     //
     println!("\nBob adds Charlie to the Group");
-    let commit_2_output = mls_platform_api::mls_group_add(
-        &mut state_global,
-        &gide.group_id,
-        &bob_id,
-        vec![charlie_kp],
-    )?;
+    let commit_2_output =
+        mls_platform_api::mls_group_add(&mut bob_state, &gide.group_id, &bob_id, vec![charlie_kp])?;
 
     let commit_2 = commit_2_output.commit;
     let welcome_2 = commit_2_output
@@ -167,29 +161,25 @@ fn test_group_close() -> Result<(), PlatformError> {
     // Bobs process its commit
     println!("\nBob process their Commit");
     mls_platform_api::mls_receive(
-        &state_global,
+        &bob_state,
         &bob_id,
         &MessageOrAck::MlsMessage(commit_2.clone()),
     )?;
 
     // List the members of the group
-    let members = mls_platform_api::mls_group_details(&state_global, &gide.group_id, &bob_id)?;
+    let members = mls_platform_api::mls_group_details(&bob_state, &gide.group_id, &bob_id)?;
     println!("Members (bob, after adding charlie): {members:?}");
 
     // Alice receives the commit
     println!("\nAlice receives the commit from Bob to add Charlie");
-    mls_platform_api::mls_receive(
-        &state_global,
-        &alice_id,
-        &MessageOrAck::MlsMessage(commit_2),
-    )?;
+    mls_platform_api::mls_receive(&alice_state, &alice_id, &MessageOrAck::MlsMessage(commit_2))?;
 
     // Charlie joins
     println!("\nCharlie joins the group");
-    mls_platform_api::mls_group_join(&state_global, &charlie_id, &welcome_2, None)?;
+    mls_platform_api::mls_group_join(&charlie_state, &charlie_id, &welcome_2, None)?;
 
     // List the members of the group
-    let members = mls_platform_api::mls_group_details(&state_global, &gide.group_id, &charlie_id)?;
+    let members = mls_platform_api::mls_group_details(&charlie_state, &gide.group_id, &charlie_id)?;
     println!("Members (charlie, after joining the group): {members:?}");
 
     //
@@ -197,13 +187,13 @@ fn test_group_close() -> Result<(), PlatformError> {
     //
     println!("\nCharlie decides that it's enough and closes the group");
     let commit_6_output =
-        mls_platform_api::mls_group_close(&state_global, &gide.group_id, &charlie_id)?;
+        mls_platform_api::mls_group_close(&charlie_state, &gide.group_id, &charlie_id)?;
 
     let commit_6_msg = MessageOrAck::MlsMessage(commit_6_output.commit);
 
     // Alice processes the close commit
     println!("\nAlice processes the close commit");
-    let out_alice = mls_platform_api::mls_receive(&state_global, &alice_id, &commit_6_msg)?;
+    let out_alice = mls_platform_api::mls_receive(&alice_state, &alice_id, &commit_6_msg)?;
 
     println!("Alice, out_alice_str {out_alice:?}");
     println!("Alice's state for the group has been removed");
@@ -211,7 +201,7 @@ fn test_group_close() -> Result<(), PlatformError> {
 
     // Bob processes the close commit
     println!("\nBob processes the close commit");
-    let out_bob = mls_platform_api::mls_receive(&state_global, &bob_id, &commit_6_msg)?;
+    let out_bob = mls_platform_api::mls_receive(&bob_state, &bob_id, &commit_6_msg)?;
 
     println!("Bob, out_bob_str {out_bob:?}");
     println!("Bob's state for the group has been removed");
@@ -223,15 +213,15 @@ fn test_group_close() -> Result<(), PlatformError> {
 
     // Charlie processes the close commit
     println!("\nCharlie processes the close commit");
-    mls_platform_api::mls_receive(&state_global, &charlie_id, &commit_6_msg)?;
+    mls_platform_api::mls_receive(&charlie_state, &charlie_id, &commit_6_msg)?;
 
-    let members = mls_platform_api::mls_group_details(&state_global, &gide.group_id, &charlie_id)?;
+    let members = mls_platform_api::mls_group_details(&charlie_state, &gide.group_id, &charlie_id)?;
     println!("Members (charlie, after processing their group_close commit): {members:?}");
 
     // Charlie deletes her state for the group
     println!("\nCharlie deletes her state");
     let out_charlie =
-        mls_platform_api::state_delete_group(&state_global, &gide.group_id, &charlie_id)?;
+        mls_platform_api::state_delete_group(&charlie_state, &gide.group_id, &charlie_id)?;
 
     println!("Charlie, group deletion confirmation {out_charlie:?}");
 
@@ -241,4 +231,12 @@ fn test_group_close() -> Result<(), PlatformError> {
     assert!(groupidepoch_bob == out_charlie);
 
     Ok(())
+}
+
+fn state(
+    dir: &tempfile::TempDir,
+    name: &str,
+) -> Result<mls_platform_api::PlatformState, mls_platform_api::PlatformError> {
+    let path = dir.path().join(format!("{name}.db"));
+    mls_platform_api::state_access(path.to_str().unwrap(), None)
 }

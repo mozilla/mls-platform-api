@@ -1,6 +1,6 @@
 [package]
 name = "mls-platform-api"
-version = "0.42.0"
+version = "0.43.0"
 edition = "2021"
 license = "Apache-2.0 OR MIT"
 
@@ -10,9 +10,13 @@ gecko = ["mls-rs-crypto-nss/gecko"]
 [dependencies]
 mls-rs = { version = "0.58", default-features = false, features = ["std", "serde", "rfc_compliant"] }
 mls-rs-crypto-nss = { path = "../mls-rs-crypto-nss" }
-mls-rs-provider-sqlite = { path = "../mls-rs-provider-sqlite", features = ["sqlcipher-bundled"] }
+mls-rs-provider-sqlite = { version = "0.24", features = ["sqlcipher-bundled"] }
+rusqlite = { version = "0.42", default-features = false }
 hex = { version = "0.4", features = ["serde"] }
 serde = { version = "1.0", features = ["alloc", "derive", "rc"] }
-bincode = { version = "2", features = ["serde"] }
+bincode = { version = "2", default-features = false, features = ["std", "serde"] }
 thiserror = "2"
 serde_json = "1.0"
+
+[dev-dependencies]
+tempfile = "3"
