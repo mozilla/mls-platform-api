@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - main
+      - mc
 
 env:
   CARGO_TERM_COLOR: always
