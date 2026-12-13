@@ -610,8 +610,7 @@ dependencies = [
 
 [[package]]
 name = "nss-rs"
-version = "0.16.4"
-source = "git+https://github.com/mozilla/nss-rs?tag=0.16.4#891693f4eec31c81d3024b73e892ab1c09b3a7b0"
+version = "0.17.0"
 dependencies = [
  "bindgen",
  "derive_more",

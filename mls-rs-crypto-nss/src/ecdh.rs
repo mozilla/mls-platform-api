@@ -12,10 +12,7 @@ use mls_rs_core::{
 };
 use mls_rs_crypto_traits::{Curve, DhType, SamplingMethod};
 
-use crate::ec::{
-    generate_keypair, private_key_bytes_to_public, private_key_ecdh, private_key_from_bytes,
-    pub_key_from_uncompressed, EcError, EcPublicKey,
-};
+use crate::ec::{self, EcError};
 
 #[derive(Debug)]
 #[cfg_attr(feature = "std", derive(thiserror::Error))]
@@ -70,17 +67,15 @@ impl DhType for Ecdh {
         secret_key: &HpkeSecretKey,
         public_key: &HpkePublicKey,
     ) -> Result<Vec<u8>, Self::Error> {
-        Ok(private_key_ecdh(
-            &private_key_from_bytes(secret_key.to_vec(), self.0)?,
-            &self.to_ec_public_key(public_key)?,
-        )?)
+        Ok(ec::ecdh(self.0, secret_key, public_key)?)
     }
+
     async fn to_public(&self, secret_key: &HpkeSecretKey) -> Result<HpkePublicKey, Self::Error> {
-        Ok(private_key_bytes_to_public(secret_key.to_vec(), self.0)?.into())
+        Ok(ec::private_to_public(self.0, secret_key)?.into())
     }
 
     async fn generate(&self) -> Result<(HpkeSecretKey, HpkePublicKey), Self::Error> {
-        let key_pair = generate_keypair(self.0)?;
+        let key_pair = ec::generate_keypair(self.0)?;
         Ok((key_pair.secret.into(), key_pair.public.into()))
     }
 
@@ -89,7 +84,8 @@ impl DhType for Ecdh {
     }
 
     fn public_key_validate(&self, key: &HpkePublicKey) -> Result<(), Self::Error> {
-        self.to_ec_public_key(key).map(|_| ())
+        ec::import_public(self.0, key)?;
+        Ok(())
     }
 
     fn secret_key_size(&self) -> usize {
@@ -98,12 +94,6 @@ impl DhType for Ecdh {
 
     fn public_key_size(&self) -> usize {
         self.0.public_key_size()
-    }
-}
-
-impl Ecdh {
-    fn to_ec_public_key(&self, public_key: &HpkePublicKey) -> Result<EcPublicKey, EcdhKemError> {
-        Ok(pub_key_from_uncompressed(public_key.to_vec(), self.0)?)
     }
 }
 

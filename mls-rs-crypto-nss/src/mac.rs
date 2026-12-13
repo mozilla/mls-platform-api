@@ -41,11 +41,12 @@ impl Hash {
     }
 
     pub fn hash(&self, data: &[u8]) -> Vec<u8> {
-        match self {
-            Hash::Sha256 => hash::hash(&hash::HashAlgorithm::SHA2_256, data).expect("InternalError"),
-            Hash::Sha384 => hash::hash(&hash::HashAlgorithm::SHA2_384, data).expect("InternalError"),
-            Hash::Sha512 => hash::hash(&hash::HashAlgorithm::SHA2_512, data).expect("InternalError"),
-        }
+        let alg = match self {
+            Hash::Sha256 => hash::HashAlgorithm::SHA2_256,
+            Hash::Sha384 => hash::HashAlgorithm::SHA2_384,
+            Hash::Sha512 => hash::HashAlgorithm::SHA2_512,
+        };
+        alg.digest(data).expect("InternalError")
     }
 
     pub fn mac(&self, key: &[u8], data: &[u8]) -> Result<Vec<u8>, HashError> {
