@@ -27,6 +27,27 @@ Each MLS client (one signature key) lives in its own SQLite database, using the 
 
 Mapping origins to databases is the embedder's job. Gecko keeps an index of randomly named databases so that file names don't reveal which sites use MLS.
 
+## Cipher suites
+
+The default is `0xF014` (`mls_rs_crypto_nss::MLKEM1024P384_MLDSA87P384`), a fully hybrid post-quantum suite. It uses a value from the RFC 9420 private-use range:
+
+| Component | Algorithm |
+|---|---|
+| KEM | HPKE `0x0051` MLKEM1024-P384 ([draft-ietf-hpke-pq](https://datatracker.ietf.org/doc/draft-ietf-hpke-pq/)) |
+| KDF, AEAD, hash | HKDF-SHA384, AES-256-GCM, SHA-384 |
+| Signature | Composite `MLDSA87-ECDSA-P384-SHA512` ([RFC 10073](https://www.rfc-editor.org/rfc/rfc10073)), empty context |
+
+Every group member must run this implementation: no IETF document assigns an MLS cipher suite to this combination yet. Messages are larger than with classical suites:
+
+| Item | Size |
+|---|---|
+| Signature public key | 2689 bytes |
+| HPKE public key / encapsulation | 1665 bytes |
+| Signature | about 4.7 KB |
+| Identifier | 48 bytes |
+
+`CURVE25519_AES128`, `P256_AES128`, `CURVE25519_CHACHA` and `P384_AES256` are also supported. The suite is fixed per identity, so identities generated before 0.44.0 keep working.
+
 ## Example
 
 Alice creates a group, adds Bob, and Bob reads Alice's first message:
@@ -68,7 +89,7 @@ The tests in `mls-platform-api/tests/` cover more flows: removals, proposals, up
 
 ## Building and testing
 
-NSS 3.134 or newer is required.
+NSS 3.134 or newer is required. The default suite needs ML-DSA, which NSS has shipped since 3.128.
 
 ```sh
 cargo build

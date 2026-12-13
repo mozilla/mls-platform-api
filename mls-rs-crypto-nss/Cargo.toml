@@ -1,6 +1,6 @@
 [package]
 name = "mls-rs-crypto-nss"
-version = "0.2.2"
+version = "0.3.0"
 edition = "2021"
 description = "NSS based CryptoProvider for mls-rs"
 homepage = "https://github.com/awslabs/mls-rs"

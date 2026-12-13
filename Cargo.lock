@@ -491,7 +491,7 @@ checksum = "68354c5c6bd36d73ff3feceb05efa59b6acb7626617f4962be322a825e61f79a"
 
 [[package]]
 name = "mls-platform-api"
-version = "0.43.0"
+version = "0.44.0"
 dependencies = [
  "bincode",
  "hex",
@@ -593,7 +593,7 @@ dependencies = [
 
 [[package]]
 name = "mls-rs-crypto-nss"
-version = "0.2.2"
+version = "0.3.0"
 dependencies = [
  "assert_matches",
  "getrandom",
