@@ -9,6 +9,7 @@ pub mod aead;
 mod ec;
 pub mod ec_signer;
 pub mod ecdh;
+pub mod hybrid_kem;
 pub mod kdf;
 pub mod mac;
 
