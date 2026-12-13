@@ -26,7 +26,7 @@ use mls_rs_crypto_hpke::{
     hpke::{Hpke, HpkeError},
 };
 use mls_rs_crypto_traits::{AeadType, KdfType, KemId, KemType};
-pub use suite::MLKEM1024P384_MLDSA87P384;
+pub use suite::NssCipherSuite;
 use suite::{classical_params, NssKem, NssSigner, SignerError};
 
 use mls_rs_core::{
@@ -114,7 +114,7 @@ impl NssCryptoProvider {
             CipherSuite::P384_AES256,
             CipherSuite::CURVE25519_AES128,
             CipherSuite::CURVE25519_CHACHA,
-            MLKEM1024P384_MLDSA87P384,
+            CipherSuite::MLKEM1024P384_AES256GCM_MLDSA87P384,
         ]
     }
 }
@@ -148,7 +148,8 @@ impl CryptoProvider for NssCryptoProvider {
         let hash = Hash::new(params).ok()?;
         let signer = NssSigner::new(cipher_suite)?;
 
-        let (kem, hybrid_kem) = if cipher_suite == MLKEM1024P384_MLDSA87P384 {
+        let (kem, hybrid_kem) = if cipher_suite == CipherSuite::MLKEM1024P384_AES256GCM_MLDSA87P384
+        {
             (NssKem::MlKem1024P384(MlKem1024P384), Some(MlKem1024P384))
         } else {
             let kem_id = KemId::new(cipher_suite)?;
@@ -438,7 +439,7 @@ fn mls_core_tests() {
     // suite::tests::hpke_pq_vectors.
     for cs in NssCryptoProvider::all_supported_cipher_suites()
         .into_iter()
-        .filter(|&cs| cs != MLKEM1024P384_MLDSA87P384)
+        .filter(|&cs| cs != CipherSuite::MLKEM1024P384_AES256GCM_MLDSA87P384)
     {
         let kdf = Kdf::new(cs).unwrap();
         let kem_id = KemId::new(cs).unwrap();

@@ -29,7 +29,7 @@ Mapping origins to databases is the embedder's job. Gecko keeps an index of rand
 
 ## Cipher suites
 
-The default is `0xF014` (`mls_rs_crypto_nss::MLKEM1024P384_MLDSA87P384`), a fully hybrid post-quantum suite. It uses a value from the RFC 9420 private-use range:
+The default is `0xF014` (`CipherSuite::MLKEM1024P384_AES256GCM_MLDSA87P384`, via the `NssCipherSuite` trait), a fully hybrid post-quantum suite. It uses a value from the RFC 9420 private-use range:
 
 | Component | Algorithm |
 |---|---|

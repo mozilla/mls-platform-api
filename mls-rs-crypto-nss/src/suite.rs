@@ -18,14 +18,21 @@ use crate::{
     kdf::Kdf,
 };
 
-/// `MLS_256_MLKEM1024P384_AES256GCM_SHA384_MLDSA87P384`, a private-use suite (RFC 9420 §17.1):
-/// HPKE KEM 0x0051 (MLKEM1024-P384), HKDF-SHA384, AES-256-GCM, SHA-384, and RFC 10073
-/// `id-MLDSA87-ECDSA-P384-SHA512` signatures with an empty context.
-pub const MLKEM1024P384_MLDSA87P384: CipherSuite = CipherSuite::new(0xF014);
+/// Cipher suites this provider adds to [`CipherSuite`].
+pub trait NssCipherSuite {
+    /// `MLS_256_MLKEM1024P384_AES256GCM_SHA384_MLDSA87P384`, a private-use suite (RFC 9420
+    /// §17.1): HPKE KEM 0x0051 (MLKEM1024-P384), HKDF-SHA384, AES-256-GCM, SHA-384, and
+    /// RFC 10073 `id-MLDSA87-ECDSA-P384-SHA512` signatures with an empty context.
+    const MLKEM1024P384_AES256GCM_MLDSA87P384: CipherSuite;
+}
+
+impl NssCipherSuite for CipherSuite {
+    const MLKEM1024P384_AES256GCM_MLDSA87P384: CipherSuite = CipherSuite::new(0xF014);
+}
 
 /// The classical suite whose KDF, AEAD and hash a suite uses.
 pub(crate) fn classical_params(cipher_suite: CipherSuite) -> CipherSuite {
-    if cipher_suite == MLKEM1024P384_MLDSA87P384 {
+    if cipher_suite == CipherSuite::MLKEM1024P384_AES256GCM_MLDSA87P384 {
         CipherSuite::P384_AES256
     } else {
         cipher_suite
@@ -150,7 +157,7 @@ pub enum SignerError {
 
 impl NssSigner {
     pub fn new(cipher_suite: CipherSuite) -> Option<Self> {
-        if cipher_suite == MLKEM1024P384_MLDSA87P384 {
+        if cipher_suite == CipherSuite::MLKEM1024P384_AES256GCM_MLDSA87P384 {
             Some(Self::MlDsa87EcdsaP384(MlDsa87EcdsaP384))
         } else {
             EcSigner::new(cipher_suite).map(Self::Ec)
@@ -211,10 +218,10 @@ impl NssSigner {
 #[cfg(all(test, not(mls_build_async)))]
 mod tests {
     use alloc::vec::Vec;
-    use mls_rs_core::crypto::{CipherSuiteProvider, CryptoProvider, HpkeContextR};
+    use mls_rs_core::crypto::{CipherSuite, CipherSuiteProvider, CryptoProvider, HpkeContextR};
     use serde::Deserialize;
 
-    use super::MLKEM1024P384_MLDSA87P384;
+    use super::NssCipherSuite;
     use crate::NssCryptoProvider;
 
     #[derive(Deserialize)]
@@ -262,7 +269,7 @@ mod tests {
         let vectors: Vec<Vector> =
             serde_json::from_str(include_str!("../test_data/hpke_mlkem1024_p384.json")).unwrap();
         let cs = NssCryptoProvider::new()
-            .cipher_suite_provider(MLKEM1024P384_MLDSA87P384)
+            .cipher_suite_provider(CipherSuite::MLKEM1024P384_AES256GCM_MLDSA87P384)
             .unwrap();
         for v in vectors {
             assert_eq!((v.mode, v.kdf_id, v.aead_id), (0, 2, 2));
@@ -284,7 +291,7 @@ mod tests {
     #[test]
     fn suite_round_trip() {
         let cs = NssCryptoProvider::new()
-            .cipher_suite_provider(MLKEM1024P384_MLDSA87P384)
+            .cipher_suite_provider(CipherSuite::MLKEM1024P384_AES256GCM_MLDSA87P384)
             .unwrap();
         let (sk, pk) = cs.signature_key_generate().unwrap();
         let sig = cs.sign(&sk, b"data").unwrap();

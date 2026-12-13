@@ -1,7 +1,7 @@
 // Copyright (c) 2024 Mozilla Corporation and contributors.
 // SPDX-License-Identifier: (Apache-2.0 OR MIT)
 
-use mls_platform_api::{CipherSuite, MessageOrAck, PlatformError, Received};
+use mls_platform_api::{CipherSuite, MessageOrAck, NssCipherSuite, PlatformError, Received};
 
 // Alice creates a group, adds Bob, and Bob sends Alice a message, with both
 // identities generated for `cs`. Returns the identifier length.
@@ -55,7 +55,7 @@ fn round_trip(cs: CipherSuite) -> Result<usize, PlatformError> {
 #[test]
 fn test_default_ciphersuite_is_pq_hybrid() -> Result<(), PlatformError> {
     let cs = mls_platform_api::GroupConfig::default().ciphersuite;
-    assert_eq!(cs, mls_rs_crypto_nss::MLKEM1024P384_MLDSA87P384);
+    assert_eq!(cs, CipherSuite::MLKEM1024P384_AES256GCM_MLDSA87P384);
     assert_eq!(round_trip(cs)?, 48);
     Ok(())
 }
