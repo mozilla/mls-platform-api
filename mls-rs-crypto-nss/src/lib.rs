@@ -6,6 +6,7 @@
 extern crate alloc;
 
 pub mod aead;
+pub mod composite_sig;
 mod ec;
 pub mod ec_signer;
 pub mod ecdh;

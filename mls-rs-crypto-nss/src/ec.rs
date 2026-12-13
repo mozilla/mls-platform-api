@@ -263,6 +263,20 @@ pub fn sign(curve: Curve, secret: &[u8], data: &[u8]) -> Result<Vec<u8>, EcError
     }
 }
 
+/// Verify a DER-encoded ECDSA signature, rejecting any other encoding.
+pub fn verify_der(
+    curve: Curve,
+    public: &[u8],
+    signature: &[u8],
+    data: &[u8],
+) -> Result<bool, EcError> {
+    let pk = import_public(curve, public)?;
+    let Ok(rs) = ecdsa_from_der(curve, signature) else {
+        return Ok(false);
+    };
+    Ok(nss_ec::verify_ecdsa(&pk, ecdsa_hash(curve)?, data, &rs)?)
+}
+
 /// Verify a signature. ECDSA signatures are DER per RFC 9420; fixed-length `r || s`
 /// is also accepted for compatibility with earlier versions of this crate.
 pub fn verify(curve: Curve, public: &[u8], signature: &[u8], data: &[u8]) -> Result<bool, EcError> {
