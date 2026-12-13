@@ -669,6 +669,7 @@ dependencies = [
 [[package]]
 name = "nss-rs"
 version = "0.17.0"
+source = "git+https://github.com/beurdouche/nss-rs?rev=676a6da4269e1f363c0cc4b3125ec28fa3b8f29e#676a6da4269e1f363c0cc4b3125ec28fa3b8f29e"
 dependencies = [
  "bindgen",
  "derive_more",

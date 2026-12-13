@@ -24,7 +24,7 @@ std = [
 mls-rs-core = { version = "0.27", default-features = false }
 mls-rs-crypto-hpke = { version = "0.22", default-features = false }
 mls-rs-crypto-traits = { version = "0.22", default-features = false }
-nss-rs = { version = "0.17", path = "../../../../../nss-rs/.claude/worktrees/pq-kem-dsa", default-features = false }
+nss-rs = { version = "0.17", git = "https://github.com/beurdouche/nss-rs", rev = "676a6da4269e1f363c0cc4b3125ec28fa3b8f29e", default-features = false }
 thiserror = { version = "2", optional = true }
 zeroize = { version = "1", default-features = false, features = ["alloc", "zeroize_derive"] }
 sha3 = { version = "0.10", default-features = false }
