@@ -198,8 +198,7 @@ impl PlatformState {
             secret_key: myself_sigkey.to_vec(),
             credential: None,
         };
-        let signature_data =
-            bincode::serde::encode_to_vec(&signature_data, bincode::config::legacy())?;
+        let signature_data = bincode::serialize(&signature_data)?;
 
         // This is the only operation allowed to create the database.
         let storage = self
@@ -226,7 +225,7 @@ impl PlatformState {
     }
 
     fn store_sigdata(&self, data: &SignatureData) -> Result<(), PlatformError> {
-        let data = bincode::serde::encode_to_vec(data, bincode::config::legacy())?;
+        let data = bincode::serialize(data)?;
 
         self.existing_engine()?
             .application_data_storage()
@@ -255,11 +254,7 @@ impl PlatformState {
         storage
             .get(SIGNATURE_DATA_KEY)
             .map_err(storage_error)?
-            .map(|data| {
-                bincode::serde::decode_from_slice(&data, bincode::config::legacy())
-                    .map(|(sd, _)| sd)
-                    .map_err(Into::into)
-            })
+            .map(|data| bincode::deserialize(&data).map_err(Into::into))
             .transpose()
     }
 
@@ -495,7 +490,7 @@ impl PlatformState {
 mod tests {
     use super::SignatureData;
 
-    // Stored signature data must stay readable across the bincode 1.x -> 2.x move.
+    // Pins the on-disk encoding of SignatureData.
     #[test]
     fn sigdata_bincode1_wire_compat() {
         #[rustfmt::skip]
@@ -511,11 +506,9 @@ mod tests {
             secret_key: vec![3],
             credential: None,
         };
-        let cfg = bincode::config::legacy();
-        assert_eq!(bincode::serde::encode_to_vec(&sd, cfg).unwrap(), v1);
+        assert_eq!(bincode::serialize(&sd).unwrap(), v1);
 
-        let (dec, n): (SignatureData, _) = bincode::serde::decode_from_slice(v1, cfg).unwrap();
-        assert_eq!(n, v1.len());
+        let dec: SignatureData = bincode::deserialize(v1).unwrap();
         assert_eq!(
             (dec.public_key, dec.cs, dec.secret_key),
             (vec![1, 2], 42, vec![3])
