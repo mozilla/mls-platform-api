@@ -200,7 +200,8 @@ impl KemType for MlKem1024P384 {
             return Err(HybridKemError::InvalidLength);
         }
         let (ek_pq, ek_t) = key.split_at(PQ_PK_LEN);
-        mlkem::import_public_key(PQ, ek_pq)?;
+        // NSS applies the FIPS 203 modulus check only on encapsulation.
+        mlkem::encapsulate(&mlkem::import_public_key(PQ, ek_pq)?)?;
         ec::import_public(Curve::P384, ek_t)?;
         Ok(())
     }
@@ -246,7 +247,7 @@ mod tests {
     use mls_rs_crypto_traits::KemType;
     use serde::Deserialize;
 
-    use super::{MlKem1024P384, CIPHERTEXT_LEN, PUBLIC_KEY_LEN};
+    use super::{MlKem1024P384, CIPHERTEXT_LEN, PQ_PK_LEN, PUBLIC_KEY_LEN};
 
     #[derive(Deserialize)]
     struct CfrgVector {
@@ -337,5 +338,10 @@ mod tests {
         assert!(kem.public_key_validate(&bad.into()).is_err());
         assert!(kem.public_key_validate(&pk[1..].to_vec().into()).is_err());
         assert!(kem.encap(&pk[1..].to_vec().into()).is_err());
+
+        // ML-KEM coefficients 0xfff are not reduced mod q.
+        let mut unreduced = pk.to_vec();
+        unreduced[..PQ_PK_LEN].fill(0xff);
+        assert!(kem.public_key_validate(&unreduced.into()).is_err());
     }
 }
