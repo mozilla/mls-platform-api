@@ -24,6 +24,7 @@ pub type DefaultIdentityProvider = mls_rs::identity::basic::BasicIdentityProvide
 pub use mls_rs::CipherSuite;
 pub use mls_rs::MlsMessage;
 pub use mls_rs::ProtocolVersion;
+pub use mls_rs_crypto_nss::NssCipherSuite;
 
 // Define new types
 pub type GroupState = Vec<u8>;
@@ -156,8 +157,7 @@ pub struct GroupConfig {
 impl Default for GroupConfig {
     fn default() -> Self {
         GroupConfig {
-            // Set default ciphersuite.
-            ciphersuite: CipherSuite::CURVE25519_AES128,
+            ciphersuite: CipherSuite::MLKEM1024P384_AES256GCM_MLDSA87P384,
             // Set default protocol version.
             version: ProtocolVersion::MLS_10,
             // Set default options.

@@ -6,15 +6,18 @@
 extern crate alloc;
 
 pub mod aead;
+pub mod composite_sig;
 mod ec;
 pub mod ec_signer;
 pub mod ecdh;
+pub mod hybrid_kem;
 pub mod kdf;
 pub mod mac;
+pub mod suite;
 
 use crate::aead::Aead;
-use ec_signer::{EcSigner, EcSignerError};
 use ecdh::Ecdh;
+use hybrid_kem::MlKem1024P384;
 use kdf::Kdf;
 use mac::{Hash, HashError};
 use mls_rs_crypto_hpke::{
@@ -23,6 +26,8 @@ use mls_rs_crypto_hpke::{
     hpke::{Hpke, HpkeError},
 };
 use mls_rs_crypto_traits::{AeadType, KdfType, KemId, KemType};
+pub use suite::NssCipherSuite;
+use suite::{classical_params, NssKem, NssSigner, SignerError};
 
 use mls_rs_core::{
     crypto::{
@@ -50,7 +55,9 @@ pub enum NssCryptoError {
     #[cfg_attr(feature = "std", error("getrandom error: {0:?}"))]
     RandError(getrandom::Error),
     #[cfg_attr(feature = "std", error(transparent))]
-    EcSignerError(EcSignerError),
+    SignerError(SignerError),
+    #[cfg_attr(feature = "std", error(transparent))]
+    KemError(AnyError),
 }
 
 impl From<getrandom::Error> for NssCryptoError {
@@ -71,9 +78,9 @@ impl From<HashError> for NssCryptoError {
     }
 }
 
-impl From<EcSignerError> for NssCryptoError {
-    fn from(e: EcSignerError) -> Self {
-        NssCryptoError::EcSignerError(e)
+impl From<SignerError> for NssCryptoError {
+    fn from(e: SignerError) -> Self {
+        NssCryptoError::SignerError(e)
     }
 }
 
@@ -104,8 +111,10 @@ impl NssCryptoProvider {
     pub fn all_supported_cipher_suites() -> Vec<CipherSuite> {
         vec![
             CipherSuite::P256_AES128,
+            CipherSuite::P384_AES256,
             CipherSuite::CURVE25519_AES128,
             CipherSuite::CURVE25519_CHACHA,
+            CipherSuite::MLKEM1024P384_AES256GCM_MLDSA87P384,
         ]
     }
 }
@@ -119,7 +128,7 @@ impl Default for NssCryptoProvider {
 }
 
 impl CryptoProvider for NssCryptoProvider {
-    type CipherSuiteProvider = NssCryptoCipherSuite<DhKem<Ecdh, Kdf>, Kdf, Aead>;
+    type CipherSuiteProvider = NssCryptoCipherSuite<NssKem, Kdf, Aead>;
 
     fn supported_cipher_suites(&self) -> Vec<CipherSuite> {
         self.enabled_cipher_suites.clone()
@@ -133,13 +142,31 @@ impl CryptoProvider for NssCryptoProvider {
             return None;
         }
 
-        let kdf = Kdf::new(cipher_suite)?;
-        let ecdh = Ecdh::new(cipher_suite)?;
-        let kem_id = KemId::new(cipher_suite)?;
-        let kem = DhKem::new(ecdh, kdf, kem_id as u16, kem_id.n_secret());
-        let aead = Aead::new(cipher_suite)?;
+        let params = classical_params(cipher_suite);
+        let kdf = Kdf::new(params)?;
+        let aead = Aead::new(params)?;
+        let hash = Hash::new(params).ok()?;
+        let signer = NssSigner::new(cipher_suite)?;
 
-        NssCryptoCipherSuite::new(cipher_suite, kem, kdf, aead)
+        let (kem, hybrid_kem) = if cipher_suite == CipherSuite::MLKEM1024P384_AES256GCM_MLDSA87P384
+        {
+            (NssKem::MlKem1024P384(MlKem1024P384), Some(MlKem1024P384))
+        } else {
+            let kem_id = KemId::new(cipher_suite)?;
+            let ecdh = Ecdh::new(cipher_suite)?;
+            let kem = DhKem::new(ecdh, kdf, kem_id as u16, kem_id.n_secret());
+            (NssKem::Dh(kem), None)
+        };
+
+        Some(NssCryptoCipherSuite {
+            cipher_suite,
+            hpke: Hpke::new(kem, kdf, Some(aead)),
+            aead,
+            kdf,
+            hash,
+            signer,
+            hybrid_kem,
+        })
     }
 }
 
@@ -155,7 +182,9 @@ where
     kdf: KDF,
     hash: Hash,
     hpke: Hpke<KEM, KDF, AEAD>,
-    ec_signer: EcSigner,
+    signer: NssSigner,
+    /// HPKE-PQ KEMs derive keys from `ikm` directly rather than through `dkp_prk`.
+    hybrid_kem: Option<MlKem1024P384>,
 }
 
 impl<KEM, KDF, AEAD> NssCryptoCipherSuite<KEM, KDF, AEAD>
@@ -173,7 +202,8 @@ where
             aead,
             hash: Hash::new(cipher_suite).ok()?,
             hpke,
-            ec_signer: EcSigner::new(cipher_suite)?,
+            signer: NssSigner::new(cipher_suite)?,
+            hybrid_kem: None,
         })
     }
 
@@ -343,7 +373,12 @@ where
     }
 
     async fn kem_derive(&self, ikm: &[u8]) -> Result<(HpkeSecretKey, HpkePublicKey), Self::Error> {
-        Ok(self.hpke.derive(ikm).await?)
+        match &self.hybrid_kem {
+            Some(kem) => kem
+                .derive_key_pair(ikm)
+                .map_err(|e| NssCryptoError::KemError(e.into_any_error())),
+            None => Ok(self.hpke.derive(ikm).await?),
+        }
     }
 
     async fn kem_generate(&self) -> Result<(HpkeSecretKey, HpkePublicKey), Self::Error> {
@@ -367,7 +402,7 @@ where
         secret_key: &SignatureSecretKey,
         data: &[u8],
     ) -> Result<Vec<u8>, Self::Error> {
-        Ok(self.ec_signer.sign(secret_key, data)?)
+        Ok(self.signer.sign(secret_key, data)?)
     }
 
     async fn verify(
@@ -376,20 +411,20 @@ where
         signature: &[u8],
         data: &[u8],
     ) -> Result<(), Self::Error> {
-        Ok(self.ec_signer.verify(public_key, signature, data)?)
+        Ok(self.signer.verify(public_key, signature, data)?)
     }
 
     async fn signature_key_generate(
         &self,
     ) -> Result<(SignatureSecretKey, SignaturePublicKey), Self::Error> {
-        Ok(self.ec_signer.signature_key_generate()?)
+        Ok(self.signer.signature_key_generate()?)
     }
 
     async fn signature_key_derive_public(
         &self,
         secret_key: &SignatureSecretKey,
     ) -> Result<SignaturePublicKey, Self::Error> {
-        Ok(self.ec_signer.signature_key_derive_public(secret_key)?)
+        Ok(self.signer.signature_key_derive_public(secret_key)?)
     }
 }
 
@@ -400,8 +435,21 @@ fn mls_core_tests() {
     let provider = NssCryptoProvider::new();
     mls_rs_core::crypto::test_suite::verify_tests(&provider, true);
 
-    for cs in NssCryptoProvider::all_supported_cipher_suites() {
-        let mut hpke = provider.cipher_suite_provider(cs).unwrap().hpke;
+    // RFC 9180 vectors exist for the DHKEM suites only; the hybrid KEM is covered by
+    // suite::tests::hpke_pq_vectors.
+    for cs in NssCryptoProvider::all_supported_cipher_suites()
+        .into_iter()
+        .filter(|&cs| cs != CipherSuite::MLKEM1024P384_AES256GCM_MLDSA87P384)
+    {
+        let kdf = Kdf::new(cs).unwrap();
+        let kem_id = KemId::new(cs).unwrap();
+        let kem = DhKem::new(
+            Ecdh::new(cs).unwrap(),
+            kdf,
+            kem_id as u16,
+            kem_id.n_secret(),
+        );
+        let mut hpke = Hpke::new(kem, kdf, Some(Aead::new(cs).unwrap()));
 
         mls_rs_core::crypto::test_suite::verify_hpke_context_tests(&hpke, cs);
         mls_rs_core::crypto::test_suite::verify_hpke_encap_tests(&mut hpke, cs);
