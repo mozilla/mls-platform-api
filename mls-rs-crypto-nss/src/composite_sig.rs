@@ -17,7 +17,7 @@ const LABEL: &[u8] = b"COMPSIG-MLDSA87-ECDSA-P384-SHA512";
 const PQ: mldsa::Variant = mldsa::Variant::MlDsa87;
 const PQ_PK_LEN: usize = 2592;
 const PQ_SIG_LEN: usize = 4627;
-const SEED_LEN: usize = mldsa::SEED_LEN;
+const SEED_LEN: usize = mldsa::N_SK;
 const T_SCALAR_LEN: usize = 48;
 const T_PK_LEN: usize = 97;
 
@@ -98,10 +98,11 @@ impl MlDsa87EcdsaP384 {
         let mut seed = Zeroizing::new([0u8; SEED_LEN]);
         getrandom::fill(&mut seed[..]).map_err(CompositeSigError::Rand)?;
         let (_, pq_pk) = mldsa::keygen_from_seed(PQ, &seed)?;
+        let pq_pk = pq_pk.key_data()?;
         let t = ec::generate_keypair(Curve::P384)?;
         let t_secret = Zeroizing::new(t.secret);
         let sk = [&seed[..], &ec_sk_encode(&t_secret)].concat();
-        Ok((sk.into(), [pq_pk, t.public].concat().into()))
+        Ok((sk.into(), [pq_pk, &t.public].concat().into()))
     }
 
     pub fn signature_key_derive_public(
@@ -110,8 +111,9 @@ impl MlDsa87EcdsaP384 {
     ) -> Result<SignaturePublicKey, CompositeSigError> {
         let (seed, scalar) = split_secret(secret_key)?;
         let (_, pq_pk) = mldsa::keygen_from_seed(PQ, seed)?;
+        let pq_pk = pq_pk.key_data()?;
         let t_pk = ec::private_to_public(Curve::P384, scalar)?;
-        Ok([pq_pk, t_pk].concat().into())
+        Ok([pq_pk, &t_pk].concat().into())
     }
 
     pub fn sign(
@@ -140,7 +142,7 @@ impl MlDsa87EcdsaP384 {
         let (seed, scalar) = split_secret(secret_key)?;
         let m = message_representative(data, ctx)?;
         let (pq_sk, _) = mldsa::keygen_from_seed(PQ, seed)?;
-        let pq_sig = mldsa::sign(PQ, &pq_sk, &m, LABEL)?;
+        let pq_sig = mldsa::sign(&pq_sk, &m, LABEL)?;
         let t_sig = ec::sign(Curve::P384, scalar, &m)?;
         Ok([pq_sig, t_sig].concat())
     }
@@ -158,7 +160,7 @@ impl MlDsa87EcdsaP384 {
         }
         let (pq_sig, t_sig) = signature.split_at(PQ_SIG_LEN);
         let m = message_representative(data, ctx)?;
-        let pq_ok = mldsa::verify(PQ, pq_pk, &m, LABEL, pq_sig)?;
+        let pq_ok = mldsa::verify(&mldsa::import_public_key(PQ, pq_pk)?, &m, LABEL, pq_sig)?;
         let t_ok = ec::verify_der(Curve::P384, t_pk, t_sig, &m)?;
         (pq_ok && t_ok)
             .then_some(())

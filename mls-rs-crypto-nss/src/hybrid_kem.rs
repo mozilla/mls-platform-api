@@ -110,6 +110,7 @@ fn expand(seed: &[u8]) -> Result<Expanded, HybridKemError> {
     let (seed_pq, seed_t) = full.split_at(64);
 
     let (dk_pq, ek_pq) = mlkem::keygen_from_seed(PQ, seed_pq.try_into().unwrap())?;
+    let ek_pq = ek_pq.key_data()?.to_vec();
     if !valid_scalar(seed_t) {
         return Err(HybridKemError::ScalarRejected);
     }
@@ -209,7 +210,7 @@ impl KemType for MlKem1024P384 {
             return Err(HybridKemError::InvalidLength);
         }
         let (ek_pq, ek_t) = remote_key.split_at(PQ_PK_LEN);
-        let (ss_pq, ct_pq) = mlkem::encapsulate(PQ, ek_pq)?;
+        let (ss_pq, ct_pq) = mlkem::encapsulate(&mlkem::import_public_key(PQ, ek_pq)?)?;
         let ss_pq = Zeroizing::new(ss_pq);
         let eph = ec::generate_keypair(Curve::P384)?;
         let ss_t = Zeroizing::new(ec::ecdh(Curve::P384, &eph.secret, ek_t)?);
@@ -228,7 +229,7 @@ impl KemType for MlKem1024P384 {
         }
         let (ct_pq, ct_t) = enc.split_at(PQ_CT_LEN);
         let e = expand(secret_key)?;
-        let ss_pq = Zeroizing::new(mlkem::decapsulate(PQ, &e.dk_pq, ct_pq)?);
+        let ss_pq = Zeroizing::new(mlkem::decapsulate(&e.dk_pq, ct_pq)?);
         let ss_t = Zeroizing::new(ec::ecdh(Curve::P384, &e.dk_t, ct_t)?);
         Ok(combine(&ss_pq[..], &ss_t, ct_t, &e.ek_t))
     }
