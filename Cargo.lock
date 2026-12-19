@@ -441,7 +441,7 @@ dependencies = [
  "mls-rs",
  "mls-rs-crypto-nss",
  "mls-rs-provider-sqlite",
- "rusqlite",
+ "rusqlite 0.43.0",
  "serde",
  "serde_json",
  "tempfile",
@@ -587,7 +587,7 @@ dependencies = [
  "hex",
  "maybe-async",
  "mls-rs-core",
- "rusqlite",
+ "rusqlite 0.42.0",
  "thiserror",
  "zeroize",
 ]
@@ -744,6 +744,19 @@ dependencies = [
  "libsqlite3-sys",
  "smallvec",
  "sqlite-wasm-rs",
+]
+
+[[package]]
+name = "rusqlite"
+version = "0.43.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f172c4812a19b26d1c23cdb0070e69db335503dfa378b910eb857386e5b8beba"
+dependencies = [
+ "bitflags",
+ "fallible-iterator",
+ "fallible-streaming-iterator",
+ "libsqlite3-sys",
+ "smallvec",
 ]
 
 [[package]]
