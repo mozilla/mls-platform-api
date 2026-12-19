@@ -11,10 +11,10 @@ use mls_rs_core::{
     error::IntoAnyError,
 };
 use mls_rs_crypto_traits::{Curve, KemResult, KemType};
-use nss_rs::{mlkem, PrivateKey};
+use nss_rs::{hash::HashAlgorithm, mlkem, PrivateKey};
 use sha3::{
     digest::{ExtendableOutput, Update, XofReader},
-    Digest, Sha3_256, Shake256,
+    Shake256,
 };
 use zeroize::Zeroizing;
 
@@ -86,15 +86,9 @@ fn shake256(parts: &[&[u8]], out: &mut [u8]) {
     h.finalize_xof().read(out);
 }
 
-fn combine(ss_pq: &[u8], ss_t: &[u8], ct_t: &[u8], ek_t: &[u8]) -> Vec<u8> {
-    Sha3_256::new()
-        .chain_update(ss_pq)
-        .chain_update(ss_t)
-        .chain_update(ct_t)
-        .chain_update(ek_t)
-        .chain_update(LABEL)
-        .finalize()
-        .to_vec()
+fn combine(ss_pq: &[u8], ss_t: &[u8], ct_t: &[u8], ek_t: &[u8]) -> Result<Vec<u8>, HybridKemError> {
+    let input = Zeroizing::new([ss_pq, ss_t, ct_t, ek_t, LABEL].concat());
+    Ok(HashAlgorithm::SHA3_256.digest(&input)?)
 }
 
 fn valid_scalar(s: &[u8]) -> bool {
@@ -215,7 +209,7 @@ impl KemType for MlKem1024P384 {
         let ss_pq = Zeroizing::new(ss_pq);
         let eph = ec::generate_keypair(Curve::P384)?;
         let ss_t = Zeroizing::new(ec::ecdh(Curve::P384, &eph.secret, ek_t)?);
-        let ss = combine(&ss_pq[..], &ss_t, &eph.public, ek_t);
+        let ss = combine(&ss_pq[..], &ss_t, &eph.public, ek_t)?;
         Ok(KemResult::new(ss, [ct_pq, eph.public].concat()))
     }
 
@@ -232,7 +226,7 @@ impl KemType for MlKem1024P384 {
         let e = expand(secret_key)?;
         let ss_pq = Zeroizing::new(mlkem::decapsulate(&e.dk_pq, ct_pq)?);
         let ss_t = Zeroizing::new(ec::ecdh(Curve::P384, &e.dk_t, ct_t)?);
-        Ok(combine(&ss_pq[..], &ss_t, ct_t, &e.ek_t))
+        combine(&ss_pq[..], &ss_t, ct_t, &e.ek_t)
     }
 
     fn seed_length_for_derive(&self) -> usize {
