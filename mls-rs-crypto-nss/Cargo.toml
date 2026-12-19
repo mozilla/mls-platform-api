@@ -1,6 +1,6 @@
 [package]
 name = "mls-rs-crypto-nss"
-version = "0.2.2"
+version = "0.3.0"
 edition = "2021"
 description = "NSS based CryptoProvider for mls-rs"
 homepage = "https://github.com/awslabs/mls-rs"
@@ -24,9 +24,10 @@ std = [
 mls-rs-core = { version = "0.27", default-features = false }
 mls-rs-crypto-hpke = { version = "0.22", default-features = false }
 mls-rs-crypto-traits = { version = "0.22", default-features = false }
-nss-rs = { version = "0.16", git = "https://github.com/mozilla/nss-rs", tag = "0.16.4", default-features = false }
+nss-rs = { version = "0.17", git = "https://github.com/beurdouche/nss-rs", rev = "bc2158e3d4bf8af3635d1a85a3d08789716c49bd", default-features = false }
 thiserror = { version = "2", optional = true }
 zeroize = { version = "1", default-features = false, features = ["alloc", "zeroize_derive"] }
+sha3 = { version = "0.10", default-features = false }
 
 getrandom = { version = "0.4", default-features = false }
 
