@@ -450,9 +450,9 @@ dependencies = [
 
 [[package]]
 name = "mls-rs"
-version = "0.58.1"
+version = "0.58.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d2235537ab19411d71cb47a3b258eee1590d5008c875eff5a337219980f6500e"
+checksum = "99cd8e5d256ff9e54c31c059d4ea2db691d4cfe63903d39c11c27ac3298f64af"
 dependencies = [
  "async-trait",
  "cfg-if",
@@ -521,9 +521,9 @@ dependencies = [
 
 [[package]]
 name = "mls-rs-crypto-hpke"
-version = "0.22.0"
+version = "0.22.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9b2856673608cf5a5038a184f3a4424514ded44ff120771871a06a88a3841172"
+checksum = "469ac67ade2605827504f96f7987194b8dba44d472f106782142c46a773f98d1"
 dependencies = [
  "async-trait",
  "cfg-if",
@@ -554,9 +554,9 @@ dependencies = [
 
 [[package]]
 name = "mls-rs-crypto-traits"
-version = "0.22.0"
+version = "0.22.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "49171fd5c7c77cd29ec452dcc6f537b8c568084b97023dcc5c0d41140da8ceb4"
+checksum = "abca286d3f4d580301218491e58f28ba1be6210fbc9394d97cc1690b3999340e"
 dependencies = [
  "async-trait",
  "maybe-async",
@@ -962,18 +962,18 @@ dependencies = [
 
 [[package]]
 name = "thiserror"
-version = "2.0.21"
+version = "2.0.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "09e52cb86a36cede5cb101bf8908837b3e4c6e5e59fe7fd85c23fb56200d189e"
+checksum = "9db61b622b9f55b89547fe01fd3aa62b9a706d134861ddb1756ee1ddab6749e2"
 dependencies = [
  "thiserror-impl",
 ]
 
 [[package]]
 name = "thiserror-impl"
-version = "2.0.21"
+version = "2.0.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fe5197923287db20a58125f0bc85c062f7f2c892de97b18c356f9efb14b28524"
+checksum = "647b465dac7ed29b9fc76840e98499e8923b0a8f4c559590c8a5aead4a78422b"
 dependencies = [
  "proc-macro2",
  "quote",
